@@ -1,0 +1,41 @@
+{
+  "name": "berghain-challenge",
+  "version": "1.0.0",
+  "description": "Berghain Challenge Solver - Zero-dependency TypeScript implementation",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "solve": "npm run build && node dist/index.js",
+    "dev": "ts-node src/index.ts",
+    "clean": "rm -rf dist",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "config:optimise": "ts-node src/tuningOptimiser.ts",
+    "tune": "npm run build && node dist/tuner.js",
+    "tune:dev": "ts-node src/tuner.ts",
+    "entropy:demo": "ts-node src/entropyRngDemo.ts",
+    "realdata:demo": "ts-node src/realDataRngDemo.ts",
+    "realistic:demo": "ts-node src/realisticRngDemo.ts",
+    "learning:demo": "ts-node src/learningRngDemo.ts",
+    "run:all": "npm run build && concurrently  \"npm run start -- --scenario 2 --parallel 7 --batches 1\" \"npm run start -- --scenario 3 --parallel 3 --batches 1\""
+  },
+  "keywords": [
+    "berghain",
+    "challenge",
+    "solver",
+    "optimization"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "concurrently": "^8.2.2",
+    "prettier": "^3.6.2",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

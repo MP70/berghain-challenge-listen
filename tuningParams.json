@@ -1,0 +1,42 @@
+{
+  "1": {
+    "initialSelectivity": 3.2,
+    "finalSelectivity": 0.2,
+    "initialLearningRate": 0.8,
+    "maxAttributeWeight": 18,
+    "endgameThreshold": 12,
+    "neverReject": [
+      "well_dressed_young",
+      "well_dressed",
+      "young",
+      "well_dressed_creative",
+      "young_creative"
+    ]
+  },
+  "2": {
+    "initialSelectivity": 2.486,
+    "finalSelectivity": 0.50,
+    "initialLearningRate": 0.552,
+    "maxAttributeWeight": 12.5,
+    "endgameThreshold": 32,
+    "neverReject": [
+      "berlin_local_creative_techno_lover_well_connected",
+      "creative_techno_lover_well_connected",
+      "berlin_local_creative_techno_lover"
+    ]
+  },
+  "3": {
+    "initialSelectivity": 2.487,
+    "finalSelectivity": 0.50,
+    "initialLearningRate": 0.771,
+    "maxAttributeWeight": 12,
+    "endgameThreshold": 33,
+    "neverReject": [
+      "german_speaker_international_queer_friendly_vinyl_collector",
+      "german_speaker_international_queer_friendly_underground_veteran_vinyl_collector",
+      "fashion_forward_german_speaker_international_queer_friendly_vinyl_collector",
+      "german_speaker_international_queer_friendly",
+      "german_speaker_international_vinyl_collector"
+    ]
+  }
+}
