@@ -1,0 +1,233 @@
+name: Tune
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: 'Scenario to tune (1, 2, or 3)'
+        required: true
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '3'
+      grid_size:
+        description: 'Grid size for parameter search'
+        required: false
+        default: '5'
+        type: string
+      evals_per_candidate:
+        description: 'Evaluations per parameter combination'
+        required: false
+        default: '5'
+        type: string
+      max_queue:
+        description: 'Maximum queue size for simulation'
+        required: false
+        default: '10000'
+        type: string
+      threads:
+        description: 'Number of parallel evaluation threads'
+        required: false
+        default: '4'
+        type: string
+      output_file:
+        description: 'Output file for optimal parameters'
+        required: false
+        default: 'optimal_config.json'
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  tune:
+    runs-on: ubicloud-standard-8
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+      
+    - name: Install dependencies
+      run: npm install
+      
+    - name: Build project
+      run: npm run build
+      
+    - name: Run Parameter Tuner
+      run: |
+        echo "🎯 Starting Berghain Parameter Tuner"
+        echo "📅 Started at: $(date)"
+        echo "📊 Scenario: ${{ github.event.inputs.scenario }}"
+        echo "🔧 Grid Size: ${{ github.event.inputs.grid_size || '5' }}"
+        echo "🧵 Threads: ${{ github.event.inputs.threads || '4' }}"
+        echo "📈 Evals per candidate: ${{ github.event.inputs.evals_per_candidate || '5' }}"
+        echo "📦 Max queue: ${{ github.event.inputs.max_queue || '10000' }}"
+        echo "💾 Output file: ${{ github.event.inputs.output_file || 'optimal_config.json' }}"
+        
+        # Calculate expected combinations (5 parameters, grid_size^5)
+        GRID_SIZE="${{ github.event.inputs.grid_size || '5' }}"
+        combinations=$((GRID_SIZE ** 5))
+        echo "📈 Expected parameter combinations: $combinations"
+        
+        # Build the command
+        CMD="npm run tune -- --scenario ${{ github.event.inputs.scenario }}"
+        CMD="$CMD --gridSize ${{ github.event.inputs.grid_size || '5' }}"
+        CMD="$CMD --evalsPerCandidate ${{ github.event.inputs.evals_per_candidate || '5' }}"
+        CMD="$CMD --maxQueue ${{ github.event.inputs.max_queue || '10000' }}"
+        CMD="$CMD --threads ${{ github.event.inputs.threads || '4' }}"
+        CMD="$CMD --outputFile ${{ github.event.inputs.output_file || 'optimal_config.json' }}"
+        
+        echo "🚀 Command: $CMD"
+        
+        # Run the tuner with timeout (4 hours)
+        timeout 14400 $CMD || {
+          echo "⏰ Tuner timeout reached (4 hours) or process failed"
+          exit_code=$?
+          echo "Exit code: $exit_code"
+        }
+        
+        echo "✅ Tuner completed"
+      continue-on-error: true
+      
+    - name: Process and commit results
+      if: always()
+      run: |
+        echo "📊 Processing tuner results"
+        
+        OUTPUT_FILE="${{ github.event.inputs.output_file || 'optimal_config.json' }}"
+        SCENARIO="${{ github.event.inputs.scenario }}"
+        
+        # Check if output file was created
+        if [ -f "$OUTPUT_FILE" ]; then
+          echo "✅ Found $OUTPUT_FILE with optimized parameters"
+          
+          # Display the results summary
+          echo "📋 Optimized Parameters Summary:"
+          echo "✅ File: $OUTPUT_FILE"
+          echo "📊 Parameters optimized for Scenario $SCENARIO"
+          echo "🎯 Grid search completed successfully"
+          
+          # Show the contents
+          echo "📄 Optimized parameters:"
+          cat "$OUTPUT_FILE"
+          
+          # Configure git
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          
+          # Add the results file
+          git add "$OUTPUT_FILE"
+          
+          # Commit with concise message
+          commit_message="🤖 Auto-tuned parameters - Scenario $SCENARIO - $(date '+%Y-%m-%d %H:%M:%S')"
+          git commit -m "$commit_message" || echo "⚠️ Nothing to commit"
+          
+          # Pull latest changes first, then push
+          git pull origin main --rebase || echo "⚠️ Failed to pull latest changes"
+          git push origin main || echo "⚠️ Failed to push changes"
+          echo "✅ Optimized parameters committed and pushed as $OUTPUT_FILE"
+          
+        else
+          echo "❌ No $OUTPUT_FILE file found - tuner may have failed"
+          
+          # Check for any intermediate results
+          if ls optimal_config_*.json 1> /dev/null 2>&1; then
+            echo "📁 Found intermediate results:"
+            ls -la optimal_config_*.json
+            
+            # Try to merge intermediate results
+            echo "🔄 Attempting to merge intermediate results..."
+            jq -s 'reduce .[] as $item ({}; . * $item)' optimal_config_*.json > "$OUTPUT_FILE" 2>/dev/null || {
+              echo "⚠️ Failed to merge intermediate results"
+            }
+            
+            if [ -f "$OUTPUT_FILE" ]; then
+              echo "✅ Successfully merged intermediate results"
+              git add "$OUTPUT_FILE"
+              git commit -m "🤖 Intermediate tuning results - Scenario $SCENARIO - $(date '+%Y-%m-%d %H:%M:%S')" || echo "⚠️ Nothing to commit"
+              git pull origin main --rebase || echo "⚠️ Failed to pull latest changes"
+              git push origin main || echo "⚠️ Failed to push changes"
+            fi
+          fi
+        fi
+
+    - name: Create GitHub issue for completed tuning
+      if: always()
+      continue-on-error: true
+      uses: actions/github-script@v7
+      with:
+        script: |
+          try {
+            const scenario = '${{ github.event.inputs.scenario }}';
+            const gridSize = '${{ github.event.inputs.grid_size || '5' }}';
+            const threads = '${{ github.event.inputs.threads || '4' }}';
+            const evalsPerCandidate = '${{ github.event.inputs.evals_per_candidate || '5' }}';
+            const maxQueue = '${{ github.event.inputs.max_queue || '10000' }}';
+            const outputFile = '${{ github.event.inputs.output_file || 'optimal_config.json' }}';
+            const combinations = Math.pow(parseInt(gridSize), 5);
+            
+            const title = `🎯 Parameter Tuning Completed - Scenario ${scenario} - Grid: ${gridSize}, Threads: ${threads}`;
+            
+            let resultsContent = 'No results file found';
+            try {
+              const fs = require('fs');
+              if (fs.existsSync(outputFile)) {
+                resultsContent = fs.readFileSync(outputFile, 'utf8');
+              }
+            } catch (error) {
+              resultsContent = 'Error reading results file';
+            }
+            
+            const body = `## 🎯 Berghain Parameter Tuning Results - Scenario ${scenario}
+            
+            **Configuration:**
+            - Grid Size: ${gridSize} (${combinations.toLocaleString()} combinations)
+            - Threads: ${threads}
+            - Scenario: ${scenario}
+            - Evaluations per candidate: ${evalsPerCandidate}
+            - Max queue size: ${parseInt(maxQueue).toLocaleString()}
+            - Output file: \`${outputFile}\`
+            
+            **Results:**
+            \`\`\`json
+            ${resultsContent}
+            \`\`\`
+            
+            **Performance Estimate:**
+            - 2-core machine: ~${Math.ceil(combinations / 2 / 60)} minutes
+            - 4-core machine: ~${Math.ceil(combinations / 4 / 60)} minutes
+            - 8-core machine: ~${Math.ceil(combinations / 8 / 60)} minutes
+            
+            **Run Details:**
+            - Run: ${{ github.run_number }}
+            - Workflow: ${{ github.workflow }}
+            - Commit: ${{ github.sha }}
+            
+            [View Run Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            
+            ---
+            *This issue was automatically created by the Berghain Parameter Tuner workflow.*`;
+            
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: title,
+              body: body,
+              labels: ['berghain', 'tuning', 'optimization', 'parameters', `scenario-${scenario}`]
+            });
+            
+            console.log('✅ GitHub issue created successfully');
+          } catch (error) {
+            console.log('⚠️ Failed to create GitHub issue:', error.message);
+            console.log('This is not critical - the tuning results are still committed to the repository');
+          }

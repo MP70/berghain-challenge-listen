@@ -1,0 +1,315 @@
+name: Berghain Challenge Solver
+
+on:
+  # schedule:
+  #   - cron: '3,18,33,48 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+env:
+  NODE_VERSION: '20'
+  PLAYER_ID: 'mp70'
+
+jobs:
+  berghain-solver:
+    runs-on: ubicloud-standard-2
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+      
+    - name: Install dependencies
+      run: npm install
+      
+    - name: Build project
+      run: npm run build
+      
+    - name: Run Berghain Solver - All Scenarios
+      run: |
+        echo "🎯 Starting all scenarios concurrently:"
+        echo "  - Scenario 1: 2 parallel, 1 batch"
+        echo "  - Scenario 2: 4 parallel, 1 batch"
+        echo "  - Scenario 3: 4 parallel, 1 batch"
+        echo "📅 Started at: $(date)"
+        echo "🆔 Player ID: ${{ env.PLAYER_ID }}"
+        
+        # Run all scenarios concurrently
+        timeout 1999 npm run run:all \
+          > results_all_scenarios.json 2>/dev/null || {
+          echo "⏰ All scenarios timeout reached (33 minutes) or process failed"
+          exit_code=$?
+          echo "Exit code: $exit_code"
+        }
+        
+        echo "✅ All scenarios completed"
+      continue-on-error: true
+      
+    - name: Process results and check for new records
+      if: always()
+      run: |
+        echo "📊 Processing results for all scenarios"
+        
+        # Process results for all scenarios
+        for scenario in 1 2 3; do
+          echo "Processing Scenario $scenario..."
+          
+          # Extract results for this scenario from the combined output
+          if [ -f results_all_scenarios.json ]; then
+            best_rejections=$(jq -r "select(.scenario == $scenario and .rejections != null) | .rejections" results_all_scenarios.json | sort -n | head -1)
+            
+            if [ -n "$best_rejections" ] && [ "$best_rejections" != "null" ]; then
+              echo "🏆 Best score Scenario $scenario: $best_rejections rejections"
+              
+              record_file="best_score_scenario_${scenario}.txt"
+              current_record=""
+              
+              if [ -f "$record_file" ]; then
+                current_record=$(cat "$record_file")
+              else
+                current_record="999999"
+              fi
+              
+              if [ "$best_rejections" -lt "$current_record" ]; then
+                echo "🎉 NEW RECORD Scenario $scenario! Previous: $current_record, New: $best_rejections"
+                echo "$best_rejections" > "$record_file"
+                echo "NEW_RECORD_SCENARIO_${scenario}=true" >> $GITHUB_ENV
+                echo "NEW_RECORD_SCORE_${scenario}=$best_rejections" >> $GITHUB_ENV
+                echo "PREVIOUS_RECORD_${scenario}=$current_record" >> $GITHUB_ENV
+              else
+                echo "📊 No new record Scenario $scenario"
+                echo "NEW_RECORD_SCENARIO_${scenario}=false" >> $GITHUB_ENV
+              fi
+            else
+              echo "❌ No valid results found for Scenario $scenario"
+              echo "NEW_RECORD_SCENARIO_${scenario}=false" >> $GITHUB_ENV
+            fi
+          else
+            echo "❌ No results_all_scenarios.json file found"
+            echo "NEW_RECORD_SCENARIO_${scenario}=false" >> $GITHUB_ENV
+          fi
+        done
+
+    - name: Commit game history files
+      if: always()
+      run: |
+        echo "📝 Committing game history files back to repository"
+        
+        # Configure git
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+        
+        # Check if there are any changes to commit
+        if git diff --quiet; then
+          echo "📊 No changes to commit"
+        else
+          # Add all modified files
+          git add .
+          
+          # Commit with timestamp
+          commit_message="🤖 Auto-update game history - Run ${{ github.run_number }} - $(date '+%Y-%m-%d %H:%M:%S')"
+          git commit -m "$commit_message" || echo "⚠️ Nothing to commit"
+          
+          # Pull latest changes first, then push
+          git pull origin main --rebase || echo "⚠️ Failed to pull latest changes"
+          git push origin main || echo "⚠️ Failed to push changes"
+          echo "✅ Game history files committed and pushed"
+        fi
+
+    - name: Check leaderboard position
+      if: always()
+      run: |
+        echo "🏆 Checking leaderboard position for Matt P (mp70)"
+        
+        # Fetch the leaderboard
+        leaderboard_response=$(curl -s "https://berghain.challenges.listenlabs.ai/")
+        
+        if [ $? -eq 0 ]; then
+          # Extract Matt P (mp70) position and scores
+          matt_line=$(echo "$leaderboard_response" | grep -i "Matt P (mp70)" | head -1)
+          
+          if [ -n "$matt_line" ]; then
+            # Parse the line to extract position and scores
+            # Format: ║ 26   │ Matt P (mp70)             │ 743        │ 3291       │ 4084       │ 8118  ║
+            position=$(echo "$matt_line" | sed -n 's/.*║ *\([0-9]*\) *│.*Matt P (mp70).*│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *║.*/\1/p')
+            scenario1=$(echo "$matt_line" | sed -n 's/.*║ *\([0-9]*\) *│.*Matt P (mp70).*│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *║.*/\2/p')
+            scenario2=$(echo "$matt_line" | sed -n 's/.*║ *\([0-9]*\) *│.*Matt P (mp70).*│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *║.*/\3/p')
+            scenario3=$(echo "$matt_line" | sed -n 's/.*║ *\([0-9]*\) *│.*Matt P (mp70).*│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *║.*/\4/p')
+            total=$(echo "$matt_line" | sed -n 's/.*║ *\([0-9]*\) *│.*Matt P (mp70).*│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *│ *\([0-9]*\) *║.*/\5/p')
+            
+            if [ -n "$position" ] && [ -n "$total" ]; then
+              echo "📊 Current leaderboard position: #$position"
+              echo "📊 Current scores: S1=$scenario1, S2=$scenario2, S3=$scenario3, Total=$total"
+              
+              # Store current position for comparison
+              position_file="current_leaderboard_position.txt"
+              previous_position=""
+              
+              if [ -f "$position_file" ]; then
+                previous_position=$(cat "$position_file")
+              else
+                previous_position="999"  # Default high value
+              fi
+              
+              echo "$position" > "$position_file"
+              
+              # Check if position changed (only if we have a valid previous position)
+              if [ "$previous_position" != "999" ] && [ "$position" != "$previous_position" ]; then
+                if [ "$position" -lt "$previous_position" ]; then
+                  change=$((previous_position - position))
+                  echo "🎉 RANKING IMPROVED! Moved from #$previous_position to #$position (+$change)"
+                  echo "RANKING_CHANGED=true" >> $GITHUB_ENV
+                  echo "RANKING_DIRECTION=up" >> $GITHUB_ENV
+                  echo "NEW_POSITION=$position" >> $GITHUB_ENV
+                  echo "PREVIOUS_POSITION=$previous_position" >> $GITHUB_ENV
+                  echo "POSITION_CHANGE=+$change" >> $GITHUB_ENV
+                else
+                  change=$((position - previous_position))
+                  echo "📉 Ranking dropped from #$previous_position to #$position (-$change)"
+                  echo "RANKING_CHANGED=true" >> $GITHUB_ENV
+                  echo "RANKING_DIRECTION=down" >> $GITHUB_ENV
+                  echo "NEW_POSITION=$position" >> $GITHUB_ENV
+                  echo "PREVIOUS_POSITION=$previous_position" >> $GITHUB_ENV
+                  echo "POSITION_CHANGE=-$change" >> $GITHUB_ENV
+                fi
+              else
+                if [ "$previous_position" = "999" ]; then
+                  echo "📊 First run - recording position #$position"
+                else
+                  echo "📊 Position unchanged: #$position"
+                fi
+                echo "RANKING_CHANGED=false" >> $GITHUB_ENV
+              fi
+              
+              # Store current scores
+              echo "CURRENT_SCORES='S1:$scenario1, S2:$scenario2, S3:$scenario3, Total:$total'" >> $GITHUB_ENV
+            else
+              echo "❌ Could not parse leaderboard data"
+              echo "RANKING_CHANGED=false" >> $GITHUB_ENV
+            fi
+          else
+            echo "❌ Matt P (mp70) not found on leaderboard"
+            echo "RANKING_CHANGED=false" >> $GITHUB_ENV
+          fi
+        else
+          echo "❌ Failed to fetch leaderboard"
+          echo "RANKING_CHANGED=false" >> $GITHUB_ENV
+        fi
+
+    - name: Create GitHub issues for new records
+      if: always()
+      continue-on-error: true
+      uses: actions/github-script@v7
+      with:
+        script: |
+          try {
+            // Check for new records in all scenarios
+            const scenarios = [1, 2, 3];
+            const newRecords = [];
+            
+            for (const scenario of scenarios) {
+              const hasNewRecord = process.env[`NEW_RECORD_SCENARIO_${scenario}`] === 'true';
+              if (hasNewRecord) {
+                const newScore = process.env[`NEW_RECORD_SCORE_${scenario}`];
+                const previousScore = process.env[`PREVIOUS_RECORD_${scenario}`];
+                newRecords.push({ scenario, newScore, previousScore });
+              }
+            }
+            
+            // Create issues for each new record
+            for (const record of newRecords) {
+              const title = `🎉 NEW BERGHAIN RECORD! Scenario ${record.scenario} - ${record.newScore} rejections`;
+              const improvement = parseInt(record.previousScore) - parseInt(record.newScore);
+              
+              const body = `## 🎉 NEW BERGHAIN RECORD! 🎉
+              
+              **Scenario ${record.scenario}**
+              **Previous Record**: ${record.previousScore} rejections
+              **New Record**: ${record.newScore} rejections
+              **Improvement**: ${improvement} fewer rejections!
+              
+              **Current Leaderboard Position**: ${process.env.NEW_POSITION || 'Unknown'}
+              **Current Scores**: ${process.env.CURRENT_SCORES || 'Unknown'}
+              
+              **Configuration**: All scenarios run concurrently
+              - Scenario 1: 2 parallel, 1 batch
+              - Scenario 2: 4 parallel, 1 batch  
+              - Scenario 3: 4 parallel, 1 batch
+              **Player ID**: ${process.env.PLAYER_ID}
+              **Run**: ${process.env.GITHUB_RUN_NUMBER}
+              
+              [Check the leaderboard](https://berghain.challenges.listenlabs.ai/)
+              [View Run Details](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID})
+              
+              ---
+              *This issue was automatically created by the Berghain Challenge Solver workflow.*`;
+              
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: title,
+                body: body,
+                labels: ['berghain', 'record', 'achievement', `scenario-${record.scenario}`]
+              });
+            }
+            
+            console.log('✅ GitHub issues created successfully for new records');
+          } catch (error) {
+            console.log('⚠️ Failed to create GitHub issues for new records:', error.message);
+            console.log('This is not critical - the results are still committed to the repository');
+          }
+
+
+    - name: Create GitHub issue for ranking change
+      if: env.RANKING_CHANGED == 'true'
+      continue-on-error: true
+      uses: actions/github-script@v7
+      with:
+        script: |
+          try {
+            const isImprovement = '${{ env.RANKING_DIRECTION }}' === 'up';
+            const emoji = isImprovement ? '🎉' : '📉';
+            const title = `${emoji} ${isImprovement ? 'RANKING IMPROVED!' : 'Ranking Dropped'} - Matt P (mp70) #${{ env.NEW_POSITION }}`;
+            
+            const body = `## ${emoji} ${isImprovement ? 'RANKING IMPROVED!' : 'Ranking Dropped'}
+            
+            **Matt P (mp70) Leaderboard Update**
+            **Previous Position**: #${{ env.PREVIOUS_POSITION }}
+            **New Position**: #${{ env.NEW_POSITION }}
+            **Change**: ${{ env.POSITION_CHANGE }} positions
+            
+            **Current Total Score**: ${{ env.CURRENT_SCORES }}
+            
+            **Run**: ${{ github.run_number }}
+            **Configuration**: All scenarios run concurrently
+            - Scenario 1: 2 parallel, 1 batch
+            - Scenario 2: 4 parallel, 1 batch  
+            - Scenario 3: 4 parallel, 1 batch
+            @mp70
+            [Check the leaderboard](https://berghain.challenges.listenlabs.ai/)
+            [View Run Details](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+            
+            ---
+            *This issue was automatically created by the Berghain Challenge Solver workflow.*`;
+            
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: title,
+              body: body,
+              labels: ['berghain', 'leaderboard', isImprovement ? 'improvement' : 'ranking-change']
+            });
+            
+            console.log('✅ GitHub issue created successfully for ranking change');
+          } catch (error) {
+            console.log('⚠️ Failed to create GitHub issue for ranking change:', error.message);
+            console.log('This is not critical - the results are still committed to the repository');
+          }
